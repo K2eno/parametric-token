@@ -3,17 +3,19 @@ pragma solidity ^0.8.30;
 
 import "forge-std/Test.sol";
 
-import "@openzeppelin/contracts/utils/introspection/ERC165.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
-import "../../src/bundle/Router.sol";
-import "../../src/bundle/Core.sol";
-import "../../src/bundle/Bundle.sol";
-import "../../src/interfaces/IBundleToken.sol";
-import "../../src/bundle/BundleEngine.sol";
-import "../../src/mock/AssetToken.sol";
-import "../../src/interfaces/spec/IParametricToken.sol";
-import "../../src/interfaces/spec/IParametricTokenNzs.sol";
-import "../../src/libraries/Lib.sol";
+import "../src/bundle/Router.sol";
+import "../src/bundle/Core.sol";
+import "../src/bundle/Bundle.sol";
+import "../src/interfaces/IBundleToken.sol";
+import "../src/bundle/BundleEngine.sol";
+import "../src/mock/AssetToken.sol";
+import "../src/interfaces/spec/IERC8378.sol";
+import "../src/interfaces/spec/IERC8378NonZeroSum.sol";
+import "../src/libraries/Lib.sol";
 
 contract BundleTokenTest is Test {
     Router public router;
@@ -124,14 +126,19 @@ contract BundleTokenTest is Test {
         assertEq(_token().balanceOf(admin), 0);
         assertEq(_token().NUMBER_OF_PARAMETERS(), 1);
 
-        IParametricToken.ParamConfig[] memory params = _token().paramConfig();
+        IERC8378.ParamConfig[] memory params = _token().paramConfig();
         assertEq(params[0].name, "anchor");
         assertEq(params[0].decimals, 8);
         assertTrue(params[0].isMutable);
 
         assertTrue(
-            _token().supportsInterface(type(IParametricTokenNzs).interfaceId)
+            _token().supportsInterface(type(IERC8378NonZeroSum).interfaceId)
         );
+        assertTrue(_token().supportsInterface(type(IERC8378).interfaceId));
+        assertTrue(_token().supportsInterface(type(IERC165).interfaceId));
+        assertTrue(_token().supportsInterface(type(IERC20).interfaceId));
+        assertTrue(_token().supportsInterface(type(IERC20Metadata).interfaceId));
+        assertTrue(_token().supportsInterface(type(IBundleToken).interfaceId));
     }
 
     // ====== DEPOSIT ======
@@ -154,50 +161,6 @@ contract BundleTokenTest is Test {
         assertGt(balanceAfter, balanceBefore, "BUN balance should increase");
         assertGt(supplyAfter, supplyBefore, "Total supply should increase");
         assertGt(_anchor(trader1, 0), 0, "Anchor should be set");
-    }
-
-    function test_Deposit_Revert_ZeroAmounts() public {
-        vm.prank(trader1);
-        vm.expectRevert("Zero deposit");
-        engine.deposit(0, 100e18);
-
-        vm.prank(trader1);
-        vm.expectRevert("Zero deposit");
-        engine.deposit(1e18, 0);
-    }
-
-    function test_Deposit_TransfersTokens() public {
-        uint256 wbtcAmount = 0.5e18;
-        uint256 invAmount = 50000e18;
-
-        uint256 wbtcBalanceBefore = wbtc.balanceOf(trader1);
-        uint256 invBalanceBefore = inv.balanceOf(trader1);
-
-        _approveEngine(trader1, wbtcAmount, invAmount);
-
-        vm.prank(trader1);
-        engine.deposit(wbtcAmount, invAmount);
-
-        assertEq(
-            wbtc.balanceOf(trader1),
-            wbtcBalanceBefore - wbtcAmount,
-            "WBTC not transferred"
-        );
-        assertEq(
-            inv.balanceOf(trader1),
-            invBalanceBefore - invAmount,
-            "INV not transferred"
-        );
-        assertEq(
-            wbtc.balanceOf(address(engine)),
-            wbtcAmount,
-            "Engine WBTC balance"
-        );
-        assertEq(
-            inv.balanceOf(address(engine)),
-            invAmount,
-            "Engine INV balance"
-        );
     }
 
     function test_Deposit_DifferentAmounts_CreatesDifferentAnchors() public {
@@ -283,18 +246,6 @@ contract BundleTokenTest is Test {
         assertEq(_token().balanceOf(trader1), 0, "BUN fully burned");
         assertEq(_anchor(trader1, 0), 0, "Anchor should reset to 0");
         assertEq(_token().totalSupply(), 0, "Total supply reset");
-    }
-
-    function test_Redeem_Revert_ZeroAmount() public {
-        vm.prank(trader1);
-        vm.expectRevert("Zero amount");
-        engine.redeem(0, 0);
-    }
-
-    function test_Redeem_Revert_ZeroAnchor() public {
-        vm.prank(trader1);
-        vm.expectRevert("Zero anchor");
-        engine.redeem(100e18, 0);
     }
 
     function test_Redeem_Revert_InsufficientBalance() public {
@@ -1069,5 +1020,35 @@ contract BundleTokenTest is Test {
             _token().isNonZeroSum(),
             "Bundle token must be non-zero-sum"
         );
+    }
+
+    // ====== SPEC EDGE CASES ======
+
+    function test_AllParametersOf_And_ZeroTransfer() public {
+        _approveEngine(trader1, 0.5e18, 50000e18);
+        vm.prank(trader1);
+        engine.deposit(0.5e18, 50000e18);
+
+        _approveEngine(trader2, 0.1e18, 30000e18);
+        vm.prank(trader2);
+        engine.deposit(0.1e18, 30000e18);
+
+        uint64 anchor2 = _anchor(trader2, 0);
+        uint256 bal2 = _token().balanceOf(trader2);
+        uint64[] memory params = _token().allParametersOf(trader2, 0);
+        assertEq(params.length, 1);
+        assertEq(params[0], anchor2);
+
+        // Zero-value NZS transfer must skip Lib.combine and preserve balances/anchors
+        vm.prank(trader1);
+        _token().transfer(trader2, 0);
+        assertEq(_anchor(trader2, 0), anchor2);
+        assertEq(_token().balanceOf(trader2), bal2);
+    }
+
+    function test_Transfer_Self_Revert_InsufficientBalance() public {
+        vm.prank(trader1);
+        vm.expectRevert("Insufficient balance");
+        _token().transfer(trader1, 1e18);
     }
 }

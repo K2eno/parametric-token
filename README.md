@@ -19,7 +19,7 @@ Optional functionalities include inbound transfer permissions and non-zero-sum t
 
 The standard addresses real‑world needs:
 
-- Liquidity consolidation – parametric tokens bring state to fungibility, tokens.with different parameters trade in the same pool; no segmentation by parameter value
+- Liquidity consolidation – parametric tokens bring state to fungibility, tokens with different parameters trade in the same pool; no segmentation by parameter value
 - Velocity control – progressive age‑based fees or rewards let you design tokens for high or low turnover.
 - Advanced derivatives – tokenized portfolios (like the Bundle) and other sophisticated constructs work out‑of‑the‑box.
 - Simplified UX – sub‑accounts and fine‑grained allowances/permissions provide intuitive and powerful wallet controls.
@@ -31,30 +31,43 @@ ERCS/
 └── erc-8378.md                   # ERC draft
 
 src/
+├── base/                         # Shared ERC-8378 base contracts
+│   ├── BaseStorage.sol
+│   ├── BaseCore.sol
+│   ├── BasePermissions.sol
+│   ├── BaseToken.sol
+│   └── BaseRouter.sol
 ├── interfaces/
 │   └── spec/                     # ERC interfaces
-│       ├── IParametricToken.sol
-│       ├── IParametricTokenNzs.sol
-│       └── IParametricPermissions.sol
+│       ├── IERC8378.sol
+│       ├── IERC8378NonZeroSum.sol
+│       └── IERC8378Permissions.sol
 ├── libraries/
 │   └── Lib.sol                   # Pure functions (weightedAverage, sqrt, combine)
 ├── mock/
 │   └── AssetToken.sol            # Sample ERC‑20 for testing
+├── agentic/                      # Agentic token and engine implementation
 ├── bundle/                       # Bundle token and engine implementation
 ├── prediction/                   # Prediction token and engine implementation
 └── tenure/                       # Tenure token and engine implementation
 
 script/
+├── AgenticDeploy.s.sol
 ├── BundleDeploy.s.sol
 ├── PredictionDeploy.s.sol
 └── TenureDeploy.s.sol
 
 test/
+├── Agentic.t.sol
 ├── Bundle.t.sol
 ├── Prediction.t.sol
-└── Tenure.t.sol
+├── Tenure.t.sol
+└── trusty-pod-migration/         # Trusty Wallet Pod recovery example (Agentic)
+    ├── README.md
+    └── TrustyPodMigration.t.sol
 
 out/                                  # Build artifacts and deployed addresses
+└── agentic_deployed_addresses.json
 └── bundle_deployed_addresses.json
 └── tenure_deployed_addresses.json
 └── prediction_deployed_addresses.json
@@ -71,11 +84,11 @@ The full ERC specification is available in [`ERCS/erc-8378.md`](https://github.c
 - Security considerations
 - Rationale and comparison with existing standards.
 
-## The Three Implementations
+## The Four Implementations
 
 All token implementations use router-proxy pattern (to efficiently manage contract size) accompanied by an engine. Every implementation is supported by respective deployment script.
 
-### 1\. Tenure – Age‑Based Economics Token
+### 1. Tenure – Age‑Based Economics Token
 
 Concept: A token where the parameter is `mintTime` (timestamp of mint). The engine awards progressive rewards on redemption that are proportional to the token's age.
 
@@ -92,9 +105,9 @@ B. Utility‑bearing tokens: stimulate token turnover to avoid holding costs whe
 
 ---
 
-### 2\. Prediction – Scalar Prediction Market
+### 2. Prediction – Scalar Prediction Market
 
-Concept: A token where traders mint predictions about the price of an asset at a given future resolution time. The token has two parameters: `prediction` (mutable, weighted average) and `round` (immutable, must match when merging). Token implements `permissions` (`IParametricPermissions`) to filter inbount transfers/mints.
+Concept: A token where traders mint predictions about the price of an asset at a given future resolution time. The token has two parameters: `prediction` (mutable, weighted average) and `round` (immutable, must match when merging). Token implements `permissions` (`IERC8378Permissions`) to filter inbound transfers/mints.
 
 - Parameters:
   - `prediction` (mutable, weighted average on transfer)
@@ -111,9 +124,9 @@ Scalar prediction markets where liquidity is consolidated into a single pool, un
 
 ---
 
-### 3\. Bundle – Portfolio Tokenization
+### 3. Bundle – Portfolio Tokenization
 
-Concept: A token representing a tokenized portfolio (bundle) of an underlying like WBTC and its inverse INV. The bundle token is called BUN. The parameter is the `anchor` – the WBTC price at which the portfolio's USD value is minimised (inverse pricing of INV produces strictly positive gamma of [WBTC + INV] bundle). When two BUNs with different anchors merge, both the anchor and the total balance are recomputed using the convexity formula. BUN is normalized to have 1 USD value at `anchor` underlying price. BUN implements NZS transfers (`IParametricTokenNzs` with `debitAmount != creditAmount`).
+Concept: A token representing a tokenized portfolio (bundle) of an underlying like WBTC and its inverse INV. The bundle token is called BUN. The parameter is the `anchor` – the WBTC price at which the portfolio's USD value is minimised (inverse pricing of INV produces strictly positive gamma of [WBTC + INV] bundle). When two BUNs with different anchors merge, both the anchor and the total balance are recomputed using the convexity formula. BUN is normalized to have 1 USD value at `anchor` underlying price. BUN implements NZS transfers (`IERC8378NonZeroSum` with `debitAmount != creditAmount`).
 
 - Parameter: `anchor` (mutable, complex non‑linear mutation)
 - Mutation: `combine` – a pure function that recomputes the anchor and total balance when two holdings merge. Resulting `creditAmount` in general case is not equal transfer `amount`.
@@ -125,6 +138,40 @@ Concept: A token representing a tokenized portfolio (bundle) of an underlying li
 
 Advanced derivatives engineering.
 
+### 4. Agentic – Agentic Economy Token
+
+Concept: A token designed to carry performance requirements for autonomous agents. Each token carries two mutable quality parameters (`speed`, `quality`) and one immutable parameter (`sector`). Minting requires payment in USDT at a multiplicative price; the token is redeemable through the same engine for USDT minus a fee that depends on `sector`.
+
+- Parameters:
+  - `sector` (immutable, 0 = commercial, 1 = nonprofit)
+  - `speed` (mutable, weighted average on transfer)
+  - `quality` (mutable, value-preserving on transfer)
+- Mutation: `speed` via `clampedWeightedAverage`; `quality` via
+  `mutateQuality`. `mutateQuality` is built in a way to maintain value `(speed + 1) * (quality + 1) * balance` as transfer invariant.
+- Mint: `AgenticEngine.mint` — the customer calls engine providing respective values for `(sector, speed, quality)` parameters and pays `BASE_PRICE * (speed + 1) * (quality + 1) * amount / 1e8` USDT.
+- Burn / redeem: `AgenticEngine.redeem` — the caller burns the token and the engine pays USDT at the same unit price, minus a fee: commercial (`sector == 0`) - 3 %, nonprofit (`sector == 1`) - 1 %.
+- `upperParamLimit` (set by the engine owner, default 10) caps `speed` and `quality` on mint and on every mutation.
+- Minting of tokens with `sector == 1` is limited to **whitelisted** addresses. The whitelist only gates **origination**, not **ownership**.
+- Non-profit fee is **not bound to the minter at redemption** - it can be exercised by any token holder. Due to lower redemption fee, price of a nonprofit token (`sector == 1`) is higher than that of commercial token (`sector == 0`), other things being equal.
+
+#### Possible Escrow Implementation
+
+- Escrow can implement ERC-8183 standard. Upon verification, escrow contract sends full/partial deposit to provider. The residual is refunded to the customer. Customer is not necessarily token minter; customer can be another agent.
+- Customer can set tolerance (minimal) levels for parameters (`speed`, `quality`). E.g., customer can mint token with `speed == 5`, `quality == 8`, while setting `speedTolerance == 3`, `qualityTolerance == 5`.
+- Validator/s assess provider's execution on-chain and escrow decides on token distribution comparing it against respective `speed` and `quality`. Validators provide raw data like transaction leadtime, and escrow applies following schedules:
+  - `speed`: actual service execution time (leadtime) is reconciled against formula `K / 2**speed`
+  - `quality`: according to some adopted quality validation schedule
+- Based on actual `speed` and `quality` vs token parameters, escrow executes respective token distribution:
+  - if `actualSpeed` or `actualQuality` falls short of respective tolerance, full deposit goes to customer
+  - if both `actualSpeed` and `actualQuality` equal or exceed parameters, full deposit goes to provider
+  - otherwise, `deposit * min(actualSpeed - speedTolerance, speed - speedTolerance) * min(actualQuality - qualityTolerance, quality - qualityTolerance) / ((speed - speedTolerance) * (quality - qualityTolerance))` goes to provider, the rest goes to the customer
+- Verification can either include (parameters-binding) or not include (parameters-agnostic) parameters.
+- To maintain multiple parallel settlements escrow has to maintain multiple sub-accounts to ensure parameters isolation.
+
+#### Use case:
+
+ERC-8183 compatible trustless-agent economies where customers (including agents) pay for work with parametric quality guarantees. Agentic tokens are the unit of account for provider compensation, and their parameters (`speed`, `quality`) encode the SLA.
+
 ## ⚠️ Scope & Disclaimer
 
 This repository is a **reference implementation** of the ERC-8378 standard. Its sole purpose is to demonstrate the core parametric primitives—mutable/immutable parameters, sub‑account management, and deterministic mutation logic—in an executable, minimally complex form.
@@ -135,44 +182,44 @@ To keep the focus on these novel mechanics, the `Prediction` and `Tenure` exampl
 - There are no supply caps, minting fees, or rate limits.
 - Rewards are issued as illustrative virtual `POINTS` to visualise the _outcome_ of holding a stateful token (e.g., deviation from a price or holding duration), not as a production‑ready incentive mechanism.
 
-In contrast, the `Bundle` example _does_ introduce mock `WBTC` and `INV` tokens because its core parametric feature — convex portfolio recombination — requires a meaningful underlying assets relationship to demonstrate the `combine` mutation logic.
+In contrast, the `Bundle` example _does_ introduce mock `WBTC` and `INV` tokens because its core parametric feature — convex portfolio recombination — requires a meaningful underlying assets relationship to demonstrate the `combine` mutation logic, and the `Agentic` example introduces a mock `USDT` collateral token to demonstrate fee-differentiated redemption and SLA parameter conservation.
 
 **When evaluating this standard, focus strictly on the on‑chain parameter semantics, sub‑account allowances, and transfer mutations.** The economic, game‑theoretic, and security safeguards (access controls, collateralisation, or pricing oracles) required for production deployments are out of scope for this demo and must be implemented by integrators based on their specific use cases.
 
 ## Gas Efficiency
 
-The parametric token standard adds stateful logic to fungible transfers while maintaining competitive gas costs. The table below shows gas consumption for core functions across the three reference implementations.
+The parametric token standard adds stateful logic to fungible transfers while maintaining competitive gas costs. The table below shows gas consumption for core functions across the four reference implementations (compiled with default `foundry.toml` settings, unoptimized).
 
-| Function                 | Prediction               | Tenure    | Bundle          |
-| ------------------------ | ------------------------ | --------- | --------------- |
-|                          | _2 params + permissions_ | _1 param_ | _1 param + NZS_ |
-| `approveForSub`          | 45,870                   | 45,831    | 45,831          |
-| `allowanceOf`            | 14,694                   | 14,677    | 14,677          |
-| `parameterOf`            | 9,537                    | 9,498     | 9,498           |
-| `parametricBalanceOf`    | 11,338                   | 11,299    | 11,299          |
-| `transfer`               | 90,711                   | 76,755    | 113,852         |
-| `transferFrom`           | 102,241                  | 88,175    | 125,383         |
-| `parametricTransfer`     | 91,427                   | 80,189    | 117,397         |
-| `parametricTransferFrom` | 109,351                  | 95,329    | 132,537         |
-| `mint`                   | 92,086                   | 70,378    | 105,114         |
-| `burn`                   | 64,100                   | 61,242    | 63,018          |
-| `permitForSub`           | 41,683                   | n/a       | n/a             |
-| `permissionOf`           | 13,056                   | n/a       | n/a             |
+| Function                 | Tenure    | Prediction               | Bundle          | Agentic                  |
+| ------------------------ | --------- | ------------------------ | --------------- | ------------------------ |
+|                          | _1 param_ | _2 params + permissions_ | _1 param + NZS_ | _3 params + permissions_ |
+| `approveForSub`          | 46,165    | 46,187                   | 46,165          | 46,187                   |
+| `allowanceOf`            | 14,905    | 14,905                   | 14,905          | 14,905                   |
+| `parameterOf`            | 14,554    | 14,576                   | 14,554          | 14,576                   |
+| `parametricBalanceOf`    | 14,117    | 14,139                   | 14,117          | 14,139                   |
+| `transfer`               | 86,837    | 103,929                  | 121,090         | 120,497                  |
+| `transferFrom`           | 98,472    | 115,674                  | 132,836         | 132,199                  |
+| `parametricTransfer`     | 93,074    | 110,276                  | 127,438         | 126,712                  |
+| `parametricTransferFrom` | 108,321   | 125,479                  | 142,685         | 141,981                  |
+| `mint`                   | 72,129    | 93,614                   | 104,127         | 103,510                  |
+| `burn`                   | 64,232    | 67,233                   | 65,996          | 70,024                   |
+| `permitForSub`           | n/a       | 42,178                   | n/a             | 42,082                   |
+| `permissionOf`           | n/a       | 13,551                   | n/a             | 13,551                   |
 
 #### Methodology:
 
-- Values represent the median gas cost for multiple similar executions with warm storage access.
-- `Router` overhead is included: values reflect the total gas paid by the user, including the `Router`'s `delegatecall` overhead.
+- Values represent the median gas cost across 12 warm executions per method (measuring total Router execution gas including `delegatecall` overhead).
 - Refunds are not included.
-- All executions use Super accounts and involve non-trivial mutations and permission checks where applicable.
+- All executions use Super accounts (`subId = 1` for sub-account queries/transfers) and involve non-trivial mutations and active permission checks where applicable.
+- Measured using default `foundry.toml` settings (`solc 0.8.30`, unoptimized).
 
 Results are implementation- and configuration-specific and are intended as comparative benchmarks rather than universal gas estimates.
 
 #### Key observations:
 
-- **Statefulness adds moderate overhead.** The most expensive measured operation, `parametricTransferFrom` in `Bundle`, consumes 132.5k gas. Gas spending remains well below block limits and is economically viable for frequent use.
-- **Mutation logic directly affects transfer expense.** `Bundle` NZS `combine` mutation adds ~22‑38k gas compared to simple weighted averages.
-- **Parameter and optional permissions handling remain practical.** Enabling `permissions` adds ~5‑10k gas, making it perfectly suitable for agentic and DeFi use cases.
+- **Statefulness adds moderate overhead.** The most expensive measured operations, `parametricTransferFrom` in `Bundle` and `Agentic`, consume ~142–143k gas unoptimized, well below block limits and economically viable for frequent use.
+- **Mutation logic directly affects transfer expense.** `Bundle` NZS `combine` mutation adds ~34k gas compared to `Tenure`'s simple weighted average, while `Agentic` (3 parameters, `clampedWeightedAverage` + `mutateQuality` + 2 mutable permission checks) consumes virtually the same gas as `Bundle`.
+- **Parameter and optional permissions handling remain practical.** Enabling `permissions` adds ~17k gas on transfers, making it well suited for agentic and DeFi use cases.
 
 ## Pure Functions in Libraries
 
@@ -192,6 +239,25 @@ function combine(
   uint64 a2,
   uint256 b2
 ) external pure returns (uint64 newAnchor, uint256 newBalance);
+
+function clampedWeightedAverage(
+  uint64 fromParam,
+  uint256 fromAmount,
+  uint64 toParam,
+  uint256 toAmount,
+  uint64 upperLimit
+) public pure returns (uint64);
+
+function mutateQuality(
+  uint64 fromSpeed,
+  uint64 fromQuality,
+  uint256 fromAmount,
+  uint64 toSpeed,
+  uint64 toQuality,
+  uint256 toAmount,
+  uint64 newSpeed,
+  uint64 upperLimit
+) external pure returns (uint64 newQuality);
 ```
 
 This emphasises their stateless, deterministic nature – they depend only on their inputs, never on contract state. This is a core requirement of the ERC for mutable parameter mutation functions.
@@ -223,21 +289,21 @@ forge build
 forge test
 ```
 
-Specific test files for each token are `test/Prediction.t.sol`, `test/Tenure.t.sol`, and `test/Bundle.t.sol`.
+Specific test files for each token are `test/Agentic.t.sol`, `test/Prediction.t.sol`, `test/Tenure.t.sol`, and `test/Bundle.t.sol`. See [`test/trusty-pod-migration/`](test/trusty-pod-migration/README.md) for the Trusty Wallet Pod-to-Pod recovery example.
 
 ## Scripts
 
-Deployment scripts are provided for each implementation. Use the following command to deploy prediction contracts:
+Deployment scripts are provided for each implementation. Use the following command to deploy agentic contracts:
 
 ```bash
 export PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 
-forge script script/PredictionDeploy.s.sol --broadcast --rpc-url http://localhost:8545 --slow --via-ir
+forge script script/AgenticDeploy.s.sol --broadcast --rpc-url http://localhost:8545 --slow
 ```
 
-After deployment, the contract addresses are saved to `out/prediction_deployed_addresses.json`.
+After deployment, the contract addresses are saved to `out/agentic_deployed_addresses.json`.
 
-Use the same pattern for `Bundle` and `Tenure` contracts.
+Use the same pattern for `Prediction`, `Bundle` and `Tenure` contracts.
 
 ## License
 

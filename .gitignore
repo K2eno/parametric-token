@@ -8,5 +8,8 @@ node_modules/
 package-lock.json
 package.json
 
+assets/
+
+.DS_Store
 .vscode/
 .prettierrc
