@@ -43,7 +43,9 @@ abstract contract Storage is BasePermissionsStorage {
         mapping(address => mapping(uint48 => mapping(uint8 => IERC8378Permissions.Permission))) permissions;
         // Agentic-specific
         address engine;
-        uint64 upperParamLimit;
+        uint64 upperSpeedLimit;
+        uint64 upperQualityLimit;
+        mapping(address => uint64) nonZeroSpenderCounts;
     }
 
     // ====== STORAGE SLOT ======
@@ -115,7 +117,9 @@ abstract contract Storage is BasePermissionsStorage {
         return s.accounts[account].balance;
     }
 
-    function _subsCount(address account) internal view override returns (uint48) {
+    function _subsCount(
+        address account
+    ) internal view override returns (uint48) {
         return _s().supers[account].subsCount;
     }
 
@@ -203,5 +207,17 @@ abstract contract Storage is BasePermissionsStorage {
         uint8 paramIndex
     ) internal view override returns (IERC8378Permissions.Permission storage) {
         return _s().permissions[account][subId][paramIndex];
+    }
+
+    function _onAllowanceTotalChanged(
+        address owner,
+        uint256 prevTotal,
+        uint256 nextTotal
+    ) internal override {
+        if (prevTotal == 0 && nextTotal > 0) {
+            _s().nonZeroSpenderCounts[owner] += 1;
+        } else if (prevTotal > 0 && nextTotal == 0) {
+            _s().nonZeroSpenderCounts[owner] -= 1;
+        }
     }
 }

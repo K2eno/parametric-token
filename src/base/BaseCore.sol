@@ -31,10 +31,7 @@ abstract contract BaseCore is BaseStorage {
                 _accountType(account) == AccountType.Super,
                 "Not super account"
             );
-            require(
-                subId < _subsCount(account),
-                "Sub-account doesn't exist"
-            );
+            require(subId < _subsCount(account), "Sub-account doesn't exist");
         }
         _;
     }
@@ -71,6 +68,7 @@ abstract contract BaseCore is BaseStorage {
     function approve(address spender, uint256 amount) external returns (bool) {
         address owner = msg.sender;
         Allowance storage al = _allowance(owner, spender);
+        uint256 prevTotal = al.total;
         if (al.committedUntil < block.timestamp) {
             al.committedUntil = 0;
         } else {
@@ -83,6 +81,7 @@ abstract contract BaseCore is BaseStorage {
             al.oneOff = false;
             al.committedUntil = 0;
         }
+        _onAllowanceTotalChanged(owner, prevTotal, al.total);
         emit IERC20.Approval(owner, spender, amount);
         return true;
     }
@@ -159,6 +158,7 @@ abstract contract BaseCore is BaseStorage {
         }
 
         Allowance storage al = _allowance(owner, spender);
+        uint256 prevTotal = al.total;
 
         if (al.committedUntil >= block.timestamp) {
             require(
@@ -175,6 +175,8 @@ abstract contract BaseCore is BaseStorage {
         if (amount < al.sub) al.total = (al.total - al.sub) + amount;
         al.sub = amount;
         if (amount > al.total) al.total = amount;
+
+        _onAllowanceTotalChanged(owner, prevTotal, al.total);
 
         emit IERC8378.ApprovalForSub(
             owner,

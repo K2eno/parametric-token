@@ -68,7 +68,7 @@ contract AgenticDeploy is Script {
         // Explicit 2-step setup
         vm.startBroadcast(adminPrivateKey);
         IAgenticToken(address(router)).setEngine(address(engine));
-        engine.setUpperParamLimit(10);
+        engine.setUpperParamLimits(10, 1000);
         vm.stopBroadcast();
 
         // JSON output

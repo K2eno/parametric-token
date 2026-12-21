@@ -113,7 +113,9 @@ abstract contract Storage is BasePermissionsStorage {
         return s.accounts[account].balance;
     }
 
-    function _subsCount(address account) internal view override returns (uint48) {
+    function _subsCount(
+        address account
+    ) internal view override returns (uint48) {
         return _s().supers[account].subsCount;
     }
 
@@ -202,4 +204,10 @@ abstract contract Storage is BasePermissionsStorage {
     ) internal view override returns (IERC8378Permissions.Permission storage) {
         return _s().permissions[account][subId][paramIndex];
     }
+
+    function _onAllowanceTotalChanged(
+        address,
+        uint256,
+        uint256
+    ) internal override {}
 }

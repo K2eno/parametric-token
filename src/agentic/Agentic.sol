@@ -20,9 +20,9 @@ contract Agentic is Storage, BaseToken {
         require(amount > 0, "Void amount");
         require(inputSector <= 1, "Sector out of range");
 
-        uint64 limit = _s().upperParamLimit;
-        require(inputSpeed <= limit, "Speed out of range");
-        require(inputQuality <= limit, "Quality out of range");
+        AppStorage storage s = _s();
+        require(inputSpeed <= s.upperSpeedLimit, "Speed out of range");
+        require(inputQuality <= s.upperQualityLimit, "Quality out of range");
 
         bytes memory mintData = abi.encode(
             inputSector,
@@ -176,9 +176,12 @@ contract Agentic is Storage, BaseToken {
             toBalance
         );
 
-        uint64 limit = _s().upperParamLimit;
-        require(newSpeed <= limit, "Speed exceeds upper limit");
-        require(newQuality <= limit, "Quality exceeds upper limit");
+        AppStorage storage s = _s();
+        require(newSpeed <= s.upperSpeedLimit, "Speed exceeds upper limit");
+        require(
+            newQuality <= s.upperQualityLimit,
+            "Quality exceeds upper limit"
+        );
 
         _setParam(to, toSubId, 1, newSpeed);
         _setParam(to, toSubId, 2, newQuality);
@@ -195,13 +198,13 @@ contract Agentic is Storage, BaseToken {
         if (toBalance == 0) {
             return (fromSpeed, fromQuality);
         }
-        uint64 limit = _s().upperParamLimit;
+        AppStorage storage s = _s();
         newSpeed = Lib.clampedWeightedAverage(
             fromSpeed,
             fromAmount,
             toSpeed,
             toBalance,
-            limit
+            s.upperSpeedLimit
         );
         newQuality = Lib.mutateQuality(
             fromSpeed,
@@ -211,15 +214,19 @@ contract Agentic is Storage, BaseToken {
             toQuality,
             toBalance,
             newSpeed,
-            limit
+            s.upperQualityLimit
         );
     }
 
     // ====== AGENTIC-SPECIFIC GETTERS/SETTERS ======
 
-    function setUpperParamLimit(uint64 limit) external onlyEngine {
-        require(limit > 0, "Invalid limit");
-        _s().upperParamLimit = limit;
+    function setUpperParamLimits(
+        uint64 speedLimit,
+        uint64 qualityLimit
+    ) external onlyEngine {
+        require(speedLimit > 0 && qualityLimit > 0, "Invalid limit");
+        _s().upperSpeedLimit = speedLimit;
+        _s().upperQualityLimit = qualityLimit;
     }
 
     function sector(
@@ -243,7 +250,17 @@ contract Agentic is Storage, BaseToken {
         return IERC8378(address(this)).parameterOf(account, subId, 2);
     }
 
-    function upperParamLimit() external view returns (uint64) {
-        return _s().upperParamLimit;
+    function upperSpeedLimit() external view returns (uint64) {
+        return _s().upperSpeedLimit;
+    }
+
+    function upperQualityLimit() external view returns (uint64) {
+        return _s().upperQualityLimit;
+    }
+
+    function nonZeroSpenderCount(
+        address account
+    ) external view returns (uint64) {
+        return _s().nonZeroSpenderCounts[account];
     }
 }

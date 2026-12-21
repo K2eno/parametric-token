@@ -13,7 +13,7 @@ interface IERC8378NonZeroSum is IERC8378 {
 
     /**
      * @notice Emitted when a non-zero-sum parametric token transfer occurs.
-     * @dev The standard ERC-20 `Transfer` event MUST also be emitted using `max(creditAmount, 0)`.
+     * @dev The standard ERC-20 `Transfer` event MUST also be emitted using `debitAmount`.
      *      The base `ParametricTransfer` event SHOULD NOT be emitted for NZS token transfers.
      * @param from The sender address
      * @param fromSubId The sender's sub-account

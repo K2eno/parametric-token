@@ -137,7 +137,9 @@ contract BundleTokenTest is Test {
         assertTrue(_token().supportsInterface(type(IERC8378).interfaceId));
         assertTrue(_token().supportsInterface(type(IERC165).interfaceId));
         assertTrue(_token().supportsInterface(type(IERC20).interfaceId));
-        assertTrue(_token().supportsInterface(type(IERC20Metadata).interfaceId));
+        assertTrue(
+            _token().supportsInterface(type(IERC20Metadata).interfaceId)
+        );
         assertTrue(_token().supportsInterface(type(IBundleToken).interfaceId));
     }
 
@@ -934,16 +936,30 @@ contract BundleTokenTest is Test {
         bytes32 eventSig = keccak256(
             "ParametricTransferNzs(address,uint48,address,uint48,uint256,int256,uint64[],uint64[])"
         );
+        bytes32 transferSig = keccak256("Transfer(address,address,uint256)");
 
         bool found = false;
+        bool foundTransfer = false;
         for (uint i = 0; i < logs.length; i++) {
             if (logs[i].topics[0] == eventSig) {
                 _verifyNzsEvent(logs[i], expected);
                 found = true;
-                break;
+            } else if (
+                logs[i].topics[0] == transferSig &&
+                logs[i].emitter == address(router)
+            ) {
+                assertEq(address(uint160(uint256(logs[i].topics[1]))), trader1);
+                assertEq(address(uint160(uint256(logs[i].topics[2]))), trader2);
+                assertEq(
+                    abi.decode(logs[i].data, (uint256)),
+                    transferAmount,
+                    "Transfer event should emit debitAmount"
+                );
+                foundTransfer = true;
             }
         }
         assertTrue(found, "Event not emitted");
+        assertTrue(foundTransfer, "ERC20 Transfer event not emitted");
     }
 
     // ====== SUB-ACCOUNT MANAGEMENT ======

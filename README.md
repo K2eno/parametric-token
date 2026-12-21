@@ -150,7 +150,8 @@ Concept: A token designed to carry performance requirements for autonomous agent
   `mutateQuality`. `mutateQuality` is built in a way to maintain value `(speed + 1) * (quality + 1) * balance` as transfer invariant.
 - Mint: `AgenticEngine.mint` — the customer calls engine providing respective values for `(sector, speed, quality)` parameters and pays `BASE_PRICE * (speed + 1) * (quality + 1) * amount / 1e8` USDT.
 - Burn / redeem: `AgenticEngine.redeem` — the caller burns the token and the engine pays USDT at the same unit price, minus a fee: commercial (`sector == 0`) - 3 %, nonprofit (`sector == 1`) - 1 %.
-- `upperParamLimit` (set by the engine owner, default 10) caps `speed` and `quality` on mint and on every mutation.
+- `upperSpeedLimit` (set by the engine owner, default `10`) and `upperQualityLimit` (default `1000`) cap `speed` and `quality` independently on mint and on every mutation.
+  - Because `mutateQuality` maintains `(speed + 1) * (quality + 1) * balance` with integer floor division, coarse discreteness causes rounding loss for the recipient (roughly $100\% / N / 2$ on average across $N$ discrete values). Scaling `quality` 100× to `0..1000` ($N = 1001$, ~0.05% raw average loss vs. ~4.5% at $N = 11$) keeps rounding error negligible, while off-chain validators can still grade `0..10` and map into `0..1000` buckets (`0: 0–50`, `1: 51–150`, etc.).
 - Minting of tokens with `sector == 1` is limited to **whitelisted** addresses. The whitelist only gates **origination**, not **ownership**.
 - Non-profit fee is **not bound to the minter at redemption** - it can be exercised by any token holder. Due to lower redemption fee, price of a nonprofit token (`sector == 1`) is higher than that of commercial token (`sector == 0`), other things being equal.
 

@@ -47,9 +47,12 @@ contract AgenticEngine is Ownable, IAgenticEngine {
     // ====== FUNCTIONS ======
 
     // Admin functions
-    function setUpperParamLimit(uint64 limit) external onlyOwner {
-        token.setUpperParamLimit(limit);
-        emit UpperParamLimitSet(limit);
+    function setUpperParamLimits(
+        uint64 speedLimit,
+        uint64 qualityLimit
+    ) external onlyOwner {
+        token.setUpperParamLimits(speedLimit, qualityLimit);
+        emit UpperParamLimitsSet(speedLimit, qualityLimit);
     }
 
     function updateWhitelist(address account, bool allowed) external onlyOwner {

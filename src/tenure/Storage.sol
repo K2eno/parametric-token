@@ -110,7 +110,9 @@ abstract contract Storage is BaseStorage {
         return s.accounts[account].balance;
     }
 
-    function _subsCount(address account) internal view override returns (uint48) {
+    function _subsCount(
+        address account
+    ) internal view override returns (uint48) {
         return _s().supers[account].subsCount;
     }
 
@@ -191,4 +193,10 @@ abstract contract Storage is BaseStorage {
     function _setEngine(address engine_) internal override {
         _s().engine = engine_;
     }
+
+    function _onAllowanceTotalChanged(
+        address,
+        uint256,
+        uint256
+    ) internal override {}
 }

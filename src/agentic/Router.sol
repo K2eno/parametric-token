@@ -41,11 +41,7 @@ contract Router is Storage, BaseRouter {
             })
         );
         s.paramConfig.push(
-            IERC8378.ParamConfig({
-                name: "speed",
-                decimals: 0,
-                isMutable: true
-            })
+            IERC8378.ParamConfig({name: "speed", decimals: 0, isMutable: true})
         );
         s.paramConfig.push(
             IERC8378.ParamConfig({
@@ -72,12 +68,14 @@ contract Router is Storage, BaseRouter {
             sel == IAgenticToken.mint.selector ||
             sel == IAgenticToken.burn.selector ||
             sel == IAgenticToken.setEngine.selector ||
-            sel == IAgenticToken.setUpperParamLimit.selector ||
+            sel == IAgenticToken.setUpperParamLimits.selector ||
             sel == IAgenticToken.sector.selector ||
             sel == IAgenticToken.speed.selector ||
             sel == IAgenticToken.quality.selector ||
             sel == IAgenticToken.engine.selector ||
-            sel == IAgenticToken.upperParamLimit.selector
+            sel == IAgenticToken.upperSpeedLimit.selector ||
+            sel == IAgenticToken.upperQualityLimit.selector ||
+            sel == IAgenticToken.nonZeroSpenderCount.selector
         ) {
             return LOGIC_TOKEN;
         }

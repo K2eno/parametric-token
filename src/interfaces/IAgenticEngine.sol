@@ -24,13 +24,16 @@ interface IAgenticEngine {
         uint256 feeCollected
     );
     event WhitelistUpdated(address indexed account, bool allowed);
-    event UpperParamLimitSet(uint64 limit);
+    event UpperParamLimitsSet(uint64 speedLimit, uint64 qualityLimit);
 
     // ====== FUNCTIONS ======
 
     // Admin functions
     function updateWhitelist(address account, bool allowed) external;
-    function setUpperParamLimit(uint64 limit) external;
+    function setUpperParamLimits(
+        uint64 speedLimit,
+        uint64 qualityLimit
+    ) external;
 
     // User functions
     function mint(

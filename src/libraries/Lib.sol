@@ -88,8 +88,8 @@ library Lib {
 
     /// @notice Computes the post-merge quality so that (q+1)*(s+1)*amount is conserved.
     /// @dev Speed is updated with ordinary weighted average first.
-    ///      Resulting quality is solved from the conserved product and then clamped to [0, 10].
-    ///      All input parameters are uint64 in range [0, 10].
+    ///      Resulting quality is solved from the conserved product and then clamped to [0, upperLimit].
+    ///      All input parameters are uint64 in range [0, upperLimit].
     function mutateQuality(
         uint64 fromSpeed,
         uint64 fromQuality,

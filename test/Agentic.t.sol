@@ -32,7 +32,8 @@ contract AgenticTokenTest is Test {
     address public customer2 = address(0x4);
     address public nonprofitMinter = address(0x5);
 
-    uint64 public constant UPPER_LIMIT = 10;
+    uint64 public constant UPPER_SPEED_LIMIT = 10;
+    uint64 public constant UPPER_QUALITY_LIMIT = 1000;
     uint64 public constant COMMERCIAL = 0;
     uint64 public constant NONPROFIT = 1;
 
@@ -53,10 +54,14 @@ contract AgenticTokenTest is Test {
             "AGNT"
         );
 
-        engine = new AgenticEngine(address(router), address(usdt), feeCollector);
+        engine = new AgenticEngine(
+            address(router),
+            address(usdt),
+            feeCollector
+        );
 
         _token().setEngine(address(engine));
-        engine.setUpperParamLimit(UPPER_LIMIT);
+        engine.setUpperParamLimits(UPPER_SPEED_LIMIT, UPPER_QUALITY_LIMIT);
         engine.updateWhitelist(nonprofitMinter, true);
 
         router.transferOwnership(admin);
@@ -113,7 +118,8 @@ contract AgenticTokenTest is Test {
         assertEq(_token().totalSupply(), 0);
         assertEq(_token().NUMBER_OF_PARAMETERS(), 3);
         assertEq(_token().engine(), address(engine));
-        assertEq(_token().upperParamLimit(), UPPER_LIMIT);
+        assertEq(_token().upperSpeedLimit(), UPPER_SPEED_LIMIT);
+        assertEq(_token().upperQualityLimit(), UPPER_QUALITY_LIMIT);
 
         IERC8378.ParamConfig[] memory cfg = _token().paramConfig();
         assertEq(cfg.length, 3);
@@ -128,25 +134,34 @@ contract AgenticTokenTest is Test {
         assertTrue(cfg[2].isMutable);
 
         assertTrue(_token().supportsInterface(type(IERC8378).interfaceId));
-        assertTrue(_token().supportsInterface(type(IERC8378Permissions).interfaceId));
+        assertTrue(
+            _token().supportsInterface(type(IERC8378Permissions).interfaceId)
+        );
         assertTrue(_token().supportsInterface(type(IERC165).interfaceId));
         assertTrue(_token().supportsInterface(type(IERC20).interfaceId));
-        assertTrue(_token().supportsInterface(type(IERC20Metadata).interfaceId));
+        assertTrue(
+            _token().supportsInterface(type(IERC20Metadata).interfaceId)
+        );
         assertTrue(_token().supportsInterface(type(IAgenticToken).interfaceId));
     }
 
-    function test_SetUpperParamLimit_OnlyEngine() public {
+    function test_SetUpperParamLimits_OnlyEngine() public {
         vm.prank(admin);
         vm.expectRevert("Not engine");
-        _token().setUpperParamLimit(20);
+        _token().setUpperParamLimits(20, 2000);
 
         vm.prank(admin);
         vm.expectRevert("Invalid limit");
-        engine.setUpperParamLimit(0);
+        engine.setUpperParamLimits(0, 1000);
 
         vm.prank(admin);
-        engine.setUpperParamLimit(15);
-        assertEq(_token().upperParamLimit(), 15);
+        vm.expectRevert("Invalid limit");
+        engine.setUpperParamLimits(10, 0);
+
+        vm.prank(admin);
+        engine.setUpperParamLimits(15, 2000);
+        assertEq(_token().upperSpeedLimit(), 15);
+        assertEq(_token().upperQualityLimit(), 2000);
     }
 
     // ====== MINTING & PARAMETER INITIALIZATION ======
@@ -207,20 +222,20 @@ contract AgenticTokenTest is Test {
 
         vm.prank(customer1);
         vm.expectRevert("Speed out of range");
-        engine.mint(customer1, 100e18, COMMERCIAL, UPPER_LIMIT + 1, 1);
+        engine.mint(customer1, 100e18, COMMERCIAL, UPPER_SPEED_LIMIT + 1, 1);
 
         vm.prank(customer1);
         vm.expectRevert("Quality out of range");
-        engine.mint(customer1, 100e18, COMMERCIAL, 1, UPPER_LIMIT + 1);
+        engine.mint(customer1, 100e18, COMMERCIAL, 1, UPPER_QUALITY_LIMIT + 1);
     }
 
     function test_Mint_ExistingBalance_MutatesSpeedAndQuality() public {
         uint256 a1 = 100e18;
         uint256 a2 = 200e18;
         uint64 s1 = 2;
-        uint64 q1 = 5;
+        uint64 q1 = 500;
         uint64 s2 = 8;
-        uint64 q2 = 9;
+        uint64 q2 = 900;
 
         _mint(customer1, customer1, a1, COMMERCIAL, s1, q1);
         _mint(customer1, customer1, a2, COMMERCIAL, s2, q2);
@@ -230,7 +245,7 @@ contract AgenticTokenTest is Test {
             a2,
             s1,
             a1,
-            UPPER_LIMIT
+            UPPER_SPEED_LIMIT
         );
         uint64 expectedQuality = Lib.mutateQuality(
             s2,
@@ -240,7 +255,7 @@ contract AgenticTokenTest is Test {
             q1,
             a1,
             expectedSpeed,
-            UPPER_LIMIT
+            UPPER_QUALITY_LIMIT
         );
 
         assertEq(_token().speed(customer1, 0), expectedSpeed);
@@ -360,7 +375,7 @@ contract AgenticTokenTest is Test {
     }
 
     function test_Transfer_SameSector_MutatesSpeedAndQuality() public {
-        _mint(customer1, customer1, 100e18, COMMERCIAL, 10, 10);
+        _mint(customer1, customer1, 100e18, COMMERCIAL, 10, 1000);
         _mint(customer2, customer2, 100e18, COMMERCIAL, 0, 0);
 
         vm.prank(customer1);
@@ -371,17 +386,17 @@ contract AgenticTokenTest is Test {
             100e18,
             0,
             100e18,
-            UPPER_LIMIT
+            UPPER_SPEED_LIMIT
         );
         uint64 expectedQuality = Lib.mutateQuality(
             10,
-            10,
+            1000,
             100e18,
             0,
             0,
             100e18,
             expectedSpeed,
-            UPPER_LIMIT
+            UPPER_QUALITY_LIMIT
         );
 
         assertEq(_token().speed(customer2, 0), expectedSpeed);
@@ -528,9 +543,22 @@ contract AgenticTokenTest is Test {
         // Infinite general approval on Super account
         vm.prank(customer1);
         _token().approve(customer2, type(uint256).max);
+        assertEq(_token().nonZeroSpenderCount(customer1), 1);
         vm.prank(customer2);
         _token().parametricTransferFrom(customer1, 2, customer2, 0, 50e18);
         assertEq(_token().allowance(customer1, customer2), type(uint256).max);
+        assertEq(_token().nonZeroSpenderCount(customer1), 1);
+
+        // Revoking clears nonZeroSpenderCount; approveForSub alone increments/decrements count
+        vm.startPrank(customer1);
+        _token().approve(customer2, 0);
+        assertEq(_token().nonZeroSpenderCount(customer1), 0);
+
+        _token().approveForSub(1, customer2, 40e18, false, 0);
+        assertEq(_token().nonZeroSpenderCount(customer1), 1);
+        _token().approveForSub(1, customer2, 0, false, 0);
+        assertEq(_token().nonZeroSpenderCount(customer1), 0);
+        vm.stopPrank();
     }
 
     // ====== PERMISSIONS ======

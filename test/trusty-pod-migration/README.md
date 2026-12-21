@@ -15,7 +15,7 @@ Executable Foundry walkthrough ([TrustyPodMigration.t.sol](./TrustyPodMigration.
 ### 2. What remains with the original address (`oldPod`)
 
 - **`oldPod`'s account topology:** `isSuperAccount(oldPod)` and its sub-account slots (emptied balances, parameters reset to `0`).
-- **Existing spender delegations:** `approve` and `approveForSub` records (including `oneOff` and `committedUntil`) remain on `oldPod` and cannot be spent against `newPod`. However, an empty balance hides surviving authority: if `oldPod` is re-funded before revocation, the existing spender can still draw from it — and active `committedUntil` locks prevent `approve(spender, 0)` until expiry (while never blocking `oldPod` owner recovery sweeps).
+- **Existing spender delegations:** `approve` and `approveForSub` records (including `oneOff` and `committedUntil`) remain on `oldPod` and cannot be spent against `newPod`. However, an empty balance hides surviving authority: `nonZeroSpenderCount(oldPod)` still counts active spenders (exposing forgotten delegations like `oldAgent` when compared against known spenders), if `oldPod` is re-funded before revocation an existing spender can still draw from it, and active `committedUntil` locks prevent `approve(spender, 0)` until expiry (while never blocking `oldPod` owner recovery sweeps).
 - **External address-bound privileges & old policies:** `AgenticEngine.whitelist(oldPod)` and `oldPod`'s `permissionOf` records stay attached to `oldPod` unless explicitly revoked post-migration.
 
 ### 3. What requires fresh authorization on `newPod`

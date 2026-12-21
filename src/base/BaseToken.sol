@@ -29,10 +29,7 @@ abstract contract BaseToken is BaseStorage {
                 _accountType(account) == AccountType.Super,
                 "Not super account"
             );
-            require(
-                subId < _subsCount(account),
-                "Sub-account doesn't exist"
-            );
+            require(subId < _subsCount(account), "Sub-account doesn't exist");
         }
         _;
     }
@@ -127,8 +124,6 @@ abstract contract BaseToken is BaseStorage {
 
         uint64[] memory resultingParams = _getParams(to, 0);
         int256 creditAmount = int256(newBalance) - int256(oldBalance);
-        uint256 nonNegativeCredit =
-            newBalance > oldBalance ? newBalance - oldBalance : 0;
 
         _emitParametricTransferEvent(
             address(0),
@@ -141,7 +136,7 @@ abstract contract BaseToken is BaseStorage {
             resultingParams,
             false
         );
-        emit IERC20.Transfer(address(0), to, nonNegativeCredit);
+        emit IERC20.Transfer(address(0), to, amount);
     }
 
     function _burnInternal(
@@ -271,8 +266,6 @@ abstract contract BaseToken is BaseStorage {
 
         uint64[] memory resultingParams = _getParams(to, toSubId);
         int256 creditAmount = int256(newToBalance) - int256(oldToBalance);
-        uint256 nonNegativeCredit =
-            newToBalance > oldToBalance ? newToBalance - oldToBalance : 0;
 
         _emitParametricTransferEvent(
             from,
@@ -285,7 +278,7 @@ abstract contract BaseToken is BaseStorage {
             resultingParams,
             false
         );
-        emit IERC20.Transfer(from, to, nonNegativeCredit);
+        emit IERC20.Transfer(from, to, amount);
 
         return true;
     }
@@ -315,10 +308,11 @@ abstract contract BaseToken is BaseStorage {
             _spendParametricAllowance(owner, spender, 0, value);
         } else {
             Allowance storage al = _allowance(owner, spender);
-            uint256 current = al.total;
-            if (current != type(uint256).max) {
-                require(current >= value, "Insufficient general allowance");
-                al.total = current - value;
+            uint256 prevTotal = al.total;
+            if (prevTotal != type(uint256).max) {
+                require(prevTotal >= value, "Insufficient general allowance");
+                al.total = prevTotal - value;
+                _onAllowanceTotalChanged(owner, prevTotal, al.total);
             }
         }
     }
@@ -331,6 +325,7 @@ abstract contract BaseToken is BaseStorage {
     ) private {
         if (amount == 0) return;
         Allowance storage al = _allowance(owner, spender);
+        uint256 prevTotal = al.total;
         if (al.committedUntil < block.timestamp) al.committedUntil = 0;
 
         if (fromSubId == al.subId && fromSubId > 0) {
@@ -349,6 +344,7 @@ abstract contract BaseToken is BaseStorage {
                 al.total -= amount;
             }
         }
+        _onAllowanceTotalChanged(owner, prevTotal, al.total);
     }
 
     // ====== COMMON HELPERS ======

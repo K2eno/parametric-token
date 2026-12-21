@@ -80,4 +80,10 @@ abstract contract BaseStorage {
 
     function _engine() internal view virtual returns (address);
     function _setEngine(address engine_) internal virtual;
+
+    function _onAllowanceTotalChanged(
+        address,
+        uint256,
+        uint256
+    ) internal virtual;
 }

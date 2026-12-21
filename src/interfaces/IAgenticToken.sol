@@ -27,7 +27,10 @@ interface IAgenticToken is
     // ====== SETTERS ======
 
     function setEngine(address engine_) external;
-    function setUpperParamLimit(uint64 limit) external;
+    function setUpperParamLimits(
+        uint64 speedLimit,
+        uint64 qualityLimit
+    ) external;
 
     // ====== GETTERS ======
 
@@ -48,5 +51,9 @@ interface IAgenticToken is
         uint48 subId
     ) external view returns (uint64);
     function engine() external view returns (address);
-    function upperParamLimit() external view returns (uint64);
+    function upperSpeedLimit() external view returns (uint64);
+    function upperQualityLimit() external view returns (uint64);
+    function nonZeroSpenderCount(
+        address account
+    ) external view returns (uint64);
 }

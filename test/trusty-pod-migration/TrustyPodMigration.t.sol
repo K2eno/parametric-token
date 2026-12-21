@@ -38,9 +38,11 @@ contract TrustyPodMigrationTest is Test {
     address public oldPod = address(0x10);
     address public newPod = address(0x20);
     address public agent = address(0x30);
+    address public oldAgent = address(0x31);
     address public stranger = address(0x40);
 
-    uint64 public constant UPPER_LIMIT = 10;
+    uint64 public constant UPPER_SPEED_LIMIT = 10;
+    uint64 public constant UPPER_QUALITY_LIMIT = 1000;
     uint64 public constant COMMERCIAL = 0;
     uint64 public constant NONPROFIT = 1;
 
@@ -72,7 +74,7 @@ contract TrustyPodMigrationTest is Test {
         );
 
         _token().setEngine(address(engine));
-        engine.setUpperParamLimit(UPPER_LIMIT);
+        engine.setUpperParamLimits(UPPER_SPEED_LIMIT, UPPER_QUALITY_LIMIT);
         engine.updateWhitelist(oldPod, true);
 
         router.transferOwnership(admin);
@@ -130,6 +132,16 @@ contract TrustyPodMigrationTest is Test {
         vm.stopPrank();
     }
 
+    function _countKnownActiveSpenders(
+        IAgenticToken tok,
+        address owner,
+        address[] memory knownSpenders
+    ) internal view returns (uint64 count) {
+        for (uint256 i = 0; i < knownSpenders.length; i++) {
+            if (tok.allowance(owner, knownSpenders[i]) > 0) count++;
+        }
+    }
+
     function test_FullPodMigration_BalancesParametersPermissionsAndFreshAuth()
         public
     {
@@ -159,9 +171,15 @@ contract TrustyPodMigrationTest is Test {
         tok.permitForSub(1, IDX_SPEED, true, 3, 10, false);
         tok.permitForSub(1, IDX_QUALITY, true, 8, 10, false);
 
-        // Delegate spending authority on subId = 1 to `agent` with an active time commitment.
+        // Forgotten legacy approval (`oldAgent`) plus active sub-account delegation (`agent`).
+        tok.approve(oldAgent, 20e18);
+        assertEq(tok.nonZeroSpenderCount(oldPod), 1);
+        tok.approve(oldAgent, 25e18); // updating non-zero allowance keeps count at 1
+        assertEq(tok.nonZeroSpenderCount(oldPod), 1);
+
         tok.approve(agent, 50e18);
         tok.approveForSub(1, agent, 30e18, false, commitmentDeadline);
+        assertEq(tok.nonZeroSpenderCount(oldPod), 2);
         vm.stopPrank();
 
         // =========================================================================
@@ -239,6 +257,19 @@ contract TrustyPodMigrationTest is Test {
         // =========================================================================
 
         // (A) Agent allowance stayed on oldPod; agent has ZERO authority on newPod.
+        // Despite zero balance on oldPod, nonZeroSpenderCount still reports both spenders (2),
+        // while newPod starts at 0. Comparing against known spenders reveals 1 unidentified spender.
+        assertEq(tok.nonZeroSpenderCount(oldPod), 2);
+        assertEq(tok.nonZeroSpenderCount(newPod), 0);
+        {
+            address[] memory known = new address[](1);
+            known[0] = agent;
+            uint64 knownActive = _countKnownActiveSpenders(tok, oldPod, known);
+            uint64 unidentified = tok.nonZeroSpenderCount(oldPod) - knownActive;
+            assertEq(knownActive, 1);
+            assertEq(unidentified, 1);
+        }
+
         (uint48 oldSubId, uint256 oldSubAmount, , uint64 oldCommitted) = tok
             .subAllowance(oldPod, agent);
         assertEq(oldSubId, 1);
@@ -252,15 +283,17 @@ contract TrustyPodMigrationTest is Test {
 
         // newPod explicitly grants fresh sub-account authorization (one-off) to `agent`.
         vm.startPrank(newPod);
-        tok.approve(agent, 50e18);
+        tok.approve(agent, 25e18);
         tok.approveForSub(1, agent, 25e18, true, 0);
+        assertEq(tok.nonZeroSpenderCount(newPod), 1);
         vm.stopPrank();
 
         vm.prank(agent);
         tok.parametricTransferFrom(newPod, 1, agent, 0, 10e18);
         assertEq(tok.parametricBalanceOf(agent, 0), 10e18);
         assertEq(tok.parametricBalanceOf(newPod, 1), 40e18);
-        assertEq(tok.allowance(newPod, agent), 25e18); // 25e18 oneOff consumed completely
+        assertEq(tok.allowance(newPod, agent), 0); // 25e18 oneOff consumed entire total
+        assertEq(tok.nonZeroSpenderCount(newPod), 0);
 
         // (B) Engine whitelist stayed on oldPod:
         // newPod can redeem migrated Nonprofit tokens immediately at the 1% Nonprofit fee,
@@ -303,6 +336,7 @@ contract TrustyPodMigrationTest is Test {
         tok.parametricTransferFrom(oldPod, 1, agent, 0, 10e18);
         assertEq(tok.parametricBalanceOf(oldPod, 1), 5e18);
         assertEq(tok.parametricBalanceOf(agent, 0), 30e18);
+        assertEq(tok.nonZeroSpenderCount(oldPod), 2); // partial spend keeps count unchanged
 
         // Revocation is blocked while committedUntil is still active.
         vm.prank(oldPod);
@@ -315,6 +349,7 @@ contract TrustyPodMigrationTest is Test {
         vm.prank(oldPod);
         tok.approve(agent, 0);
         assertEq(tok.allowance(oldPod, agent), 0);
+        assertEq(tok.nonZeroSpenderCount(oldPod), 1); // forgotten oldAgent still remains
 
         vm.prank(newPod);
         tok.parametricTransfer(1, oldPod, 1, 5e18);
@@ -322,6 +357,11 @@ contract TrustyPodMigrationTest is Test {
         vm.prank(agent);
         vm.expectRevert("Insufficient allowance");
         tok.parametricTransferFrom(oldPod, 1, agent, 0, 5e18);
+
+        // Discovering and revoking the forgotten oldAgent clears all remaining spender authority.
+        vm.prank(oldPod);
+        tok.approve(oldAgent, 0);
+        assertEq(tok.nonZeroSpenderCount(oldPod), 0);
     }
 
     function test_PartialMigration_MergesParamsDeterministically() public {
