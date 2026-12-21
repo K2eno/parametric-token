@@ -11,7 +11,6 @@ import "../../src/agentic/AgenticEngine.sol";
 import "../../src/interfaces/IAgenticToken.sol";
 import "../../src/interfaces/spec/IERC8378Permissions.sol";
 import "../../src/mock/AssetToken.sol";
-import "../../src/libraries/Lib.sol";
 
 /**
  * @title TrustyPodMigrationTest
@@ -95,6 +94,42 @@ contract TrustyPodMigrationTest is Test {
         vm.stopPrank();
     }
 
+    function _pinSubPermissions(
+        IAgenticToken tok,
+        address fromPod,
+        address toPod,
+        uint48 subId
+    ) internal {
+        uint64 spd = tok.speed(fromPod, subId);
+        uint64 qty = tok.quality(fromPod, subId);
+        vm.startPrank(toPod);
+        tok.permitForSub(subId, IDX_SPEED, true, spd, spd, false);
+        tok.permitForSub(subId, IDX_QUALITY, true, qty, qty, false);
+        vm.stopPrank();
+    }
+
+    function _copySubPermissions(
+        IAgenticToken tok,
+        address fromPod,
+        address toPod,
+        uint48 subId
+    ) internal {
+        IERC8378Permissions.IndexedPermission[] memory perms = tok
+            .allPermissionsOf(fromPod, subId);
+        vm.startPrank(toPod);
+        for (uint256 i = 0; i < perms.length; i++) {
+            tok.permitForSub(
+                subId,
+                perms[i].paramIndex,
+                true,
+                perms[i].min,
+                perms[i].max,
+                perms[i].soft
+            );
+        }
+        vm.stopPrank();
+    }
+
     function test_FullPodMigration_BalancesParametersPermissionsAndFreshAuth()
         public
     {
@@ -153,17 +188,8 @@ contract TrustyPodMigrationTest is Test {
 
         // (A) Pre-transfer pin on newPod matching oldPod's exact mutable parameters (soft = false).
         // This lets speed = 5 pass while blocking third-party dust with mismatched parameters.
-        uint64 s0Speed = tok.speed(oldPod, 0);
-        uint64 s0Quality = tok.quality(oldPod, 0);
-        uint64 s1Speed = tok.speed(oldPod, 1);
-        uint64 s1Quality = tok.quality(oldPod, 1);
-
-        vm.startPrank(newPod);
-        tok.permitForSub(0, IDX_SPEED, true, s0Speed, s0Speed, false);
-        tok.permitForSub(0, IDX_QUALITY, true, s0Quality, s0Quality, false);
-        tok.permitForSub(1, IDX_SPEED, true, s1Speed, s1Speed, false);
-        tok.permitForSub(1, IDX_QUALITY, true, s1Quality, s1Quality, false);
-        vm.stopPrank();
+        _pinSubPermissions(tok, oldPod, newPod, 0);
+        _pinSubPermissions(tok, oldPod, newPod, 1);
 
         // Stranger trying to poison newPod subId = 0 with speed = 7 is blocked before transfer.
         vm.prank(stranger);
@@ -195,33 +221,8 @@ contract TrustyPodMigrationTest is Test {
         assertEq(tok.quality(oldPod, 1), 0);
 
         // (C) Mirror oldPod's real inbound permissions onto newPod (wallet/migration layer).
-        IERC8378Permissions.IndexedPermission[] memory perms0 = tok
-            .allPermissionsOf(oldPod, 0);
-        IERC8378Permissions.IndexedPermission[] memory perms1 = tok
-            .allPermissionsOf(oldPod, 1);
-
-        vm.startPrank(newPod);
-        for (uint256 i = 0; i < perms0.length; i++) {
-            tok.permitForSub(
-                0,
-                perms0[i].paramIndex,
-                true,
-                perms0[i].min,
-                perms0[i].max,
-                perms0[i].soft
-            );
-        }
-        for (uint256 i = 0; i < perms1.length; i++) {
-            tok.permitForSub(
-                1,
-                perms1[i].paramIndex,
-                true,
-                perms1[i].min,
-                perms1[i].max,
-                perms1[i].soft
-            );
-        }
-        vm.stopPrank();
+        _copySubPermissions(tok, oldPod, newPod, 0);
+        _copySubPermissions(tok, oldPod, newPod, 1);
 
         IERC8378Permissions.Permission memory restored = tok.permissionOf(
             newPod,
@@ -288,6 +289,39 @@ contract TrustyPodMigrationTest is Test {
         vm.prank(newPod);
         engine.mint(agent, 10e18, NONPROFIT, 4, 9);
         assertEq(tok.parametricBalanceOf(agent, 0), 20e18);
+
+        // =========================================================================
+        // 5. Post-migration re-funding & revocation checks on oldPod
+        // =========================================================================
+
+        // Re-fund oldPod subId = 1 without issuing any new approvals (e.g., stray transfer back).
+        // Because agent's old allowance survived on oldPod, empty balance alone did not revoke authority.
+        vm.prank(newPod);
+        tok.parametricTransfer(1, oldPod, 1, 15e18);
+
+        vm.prank(agent);
+        tok.parametricTransferFrom(oldPod, 1, agent, 0, 10e18);
+        assertEq(tok.parametricBalanceOf(oldPod, 1), 5e18);
+        assertEq(tok.parametricBalanceOf(agent, 0), 30e18);
+
+        // Revocation is blocked while committedUntil is still active.
+        vm.prank(oldPod);
+        vm.expectRevert("Committed allowance can't be reduced");
+        tok.approve(agent, 0);
+
+        // Once commitment expires and revocation is permitted, approve(0) ends agent's authority
+        // even if oldPod holds remaining balance or is re-funded again.
+        vm.warp(commitmentDeadline + 1);
+        vm.prank(oldPod);
+        tok.approve(agent, 0);
+        assertEq(tok.allowance(oldPod, agent), 0);
+
+        vm.prank(newPod);
+        tok.parametricTransfer(1, oldPod, 1, 5e18);
+
+        vm.prank(agent);
+        vm.expectRevert("Insufficient allowance");
+        tok.parametricTransferFrom(oldPod, 1, agent, 0, 5e18);
     }
 
     function test_PartialMigration_MergesParamsDeterministically() public {
@@ -315,26 +349,9 @@ contract TrustyPodMigrationTest is Test {
         vm.prank(oldPod);
         tok.parametricTransfer(0, newPod, 0, 100e18);
 
-        uint64 expectedSpeed = Lib.clampedWeightedAverage(
-            4,
-            100e18,
-            8,
-            100e18,
-            UPPER_LIMIT
-        );
-        uint64 expectedQuality = Lib.mutateQuality(
-            4,
-            8,
-            100e18,
-            8,
-            6,
-            100e18,
-            expectedSpeed,
-            UPPER_LIMIT
-        );
-
+        // Independent recalculation: 100 + 100 = 200 tokens, speed = 6, quality = 6
         assertEq(tok.balanceOf(newPod), 200e18);
-        assertEq(tok.speed(newPod, 0), expectedSpeed);
-        assertEq(tok.quality(newPod, 0), expectedQuality);
+        assertEq(tok.speed(newPod, 0), 6);
+        assertEq(tok.quality(newPod, 0), 6);
     }
 }
