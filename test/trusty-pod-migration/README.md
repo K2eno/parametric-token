@@ -36,8 +36,16 @@ To migrate safely even across non-atomic transactions:
 
 _(Note: Immutable `sector` cannot use `permitForSub`; executing steps 1–3 inside one atomic Pod multicall provides full front-running protection for empty sub-accounts.)_
 
+## Quote-Order & Merge Rounding Regression ([AgenticQuoteOrderRegression.t.sol](./AgenticQuoteOrderRegression.t.sol))
+
+Companion regression suite (Issue #1) pinning how sequential transfer splits affect `Agentic` redemption payouts when merging into a non-empty sub-account (`source`: 100 at `(4, 800)` -> `destination`: 100 at `(8, 600)`, Commercial 3% fee):
+
+- `50 -> 20 -> 30` yields **`9,118.00` USDT** vs. `50 -> 30 -> 20` yielding **`9,108.30` USDT** (same first transfer, different payout), and `30 -> 20 -> 50` yields **`9,114.12` USDT**.
+- `10 -> 60 -> 30` hits the `400`-weight-unit rounding lower bound (**`9,127.70` USDT**).
+- Routing into an empty sub-account avoids merging and preserves the full **`9,131.58` USDT** payout (zero rounding loss).
+
 ## Run
 
 ```bash
-forge test --match-path test/trusty-pod-migration/TrustyPodMigration.t.sol -vv
+forge test --match-path "test/trusty-pod-migration/*" -vv
 ```
