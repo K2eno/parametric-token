@@ -14,6 +14,7 @@ import "../src/agentic/Agentic.sol";
 import "../src/agentic/AgenticEngine.sol";
 import "../src/interfaces/IAgenticToken.sol";
 import "../src/interfaces/spec/IERC8378.sol";
+import "../src/interfaces/spec/IERC8378NonZeroSum.sol";
 import "../src/interfaces/spec/IERC8378Permissions.sol";
 import "../src/mock/AssetToken.sol";
 import "../src/libraries/Lib.sol";
@@ -143,6 +144,10 @@ contract AgenticTokenTest is Test {
             _token().supportsInterface(type(IERC20Metadata).interfaceId)
         );
         assertTrue(_token().supportsInterface(type(IAgenticToken).interfaceId));
+        assertFalse(
+            _token().supportsInterface(type(IERC8378NonZeroSum).interfaceId)
+        );
+        assertFalse(_token().supportsInterface(bytes4(0xffffffff)));
     }
 
     function test_SetUpperParamLimits_OnlyEngine() public {

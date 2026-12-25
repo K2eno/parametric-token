@@ -12,6 +12,7 @@ import "../src/prediction/Core.sol";
 import "../src/prediction/Prediction.sol";
 import "../src/prediction/Permissions.sol";
 import "../src/interfaces/IPredictionToken.sol";
+import "../src/interfaces/spec/IERC8378NonZeroSum.sol";
 import "../src/prediction/PredictionEngine.sol";
 
 contract PredictionTokenTest is Test {
@@ -107,8 +108,7 @@ contract PredictionTokenTest is Test {
         assertEq(_token().totalSupply(), 0);
         assertEq(_token().balanceOf(admin), 0);
         assertEq(_token().NUMBER_OF_PARAMETERS(), 2);
-        IERC8378.ParamConfig[]
-            memory params = new IERC8378.ParamConfig[](2);
+        IERC8378.ParamConfig[] memory params = new IERC8378.ParamConfig[](2);
         params = _token().paramConfig();
         assertEq(params[0].name, "prediction");
         assertEq(params[0].decimals, 8);
@@ -118,11 +118,21 @@ contract PredictionTokenTest is Test {
         assertFalse(params[1].isMutable);
 
         assertTrue(_token().supportsInterface(type(IERC8378).interfaceId));
-        assertTrue(_token().supportsInterface(type(IERC8378Permissions).interfaceId));
+        assertTrue(
+            _token().supportsInterface(type(IERC8378Permissions).interfaceId)
+        );
         assertTrue(_token().supportsInterface(type(IERC165).interfaceId));
         assertTrue(_token().supportsInterface(type(IERC20).interfaceId));
-        assertTrue(_token().supportsInterface(type(IERC20Metadata).interfaceId));
-        assertTrue(_token().supportsInterface(type(IPredictionToken).interfaceId));
+        assertTrue(
+            _token().supportsInterface(type(IERC20Metadata).interfaceId)
+        );
+        assertTrue(
+            _token().supportsInterface(type(IPredictionToken).interfaceId)
+        );
+        assertFalse(
+            _token().supportsInterface(type(IERC8378NonZeroSum).interfaceId)
+        );
+        assertFalse(_token().supportsInterface(bytes4(0xffffffff)));
     }
 
     // ====== MINTING ======
